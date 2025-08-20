@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculateur de profondeur de champ — v3</title>
+  <meta name="description" content="PWA hors-ligne pour calculer l'hyperfocale et la profondeur de champ. Menus déroulants, modes de prise de vue, slider de distance, sauvegarde locale.">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    :root{ --bg:#0f172a; --panel:#111827; --muted:#94a3b8; --text:#e5e7eb; --accent:#38bdf8; --border:#1f2937; --ok:#22c55e; --warn:#f59e0b; }
+    html,body{height:100%}
+    body{margin:0; font:16px system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif; background:linear-gradient(180deg,#0b1222, #0f172a 25%); color:var(--text); -webkit-font-smoothing:antialiased; line-height:1.45}
+    .container{max-width:1000px;margin:0 auto;padding:24px}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+    header .title{font-size:22px;font-weight:700}
+    .card{background:rgba(17,24,39,.7); border:1px solid var(--border); border-radius:16px; padding:18px; box-shadow:0 6px 30px rgba(0,0,0,.25); backdrop-filter: blur(6px)}
+    .grid{display:grid; gap:16px}
+    @media (min-width:980px){ .grid{ grid-template-columns:1.2fr .8fr } }
+    label{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+    input, select{ width:100%; padding:12px 12px; border-radius:12px; border:1px solid var(--border); background:#0b1020; color:var(--text); outline:none; font-size:16px }
+    input:focus, select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.25)}
+    .row{display:grid;grid-template-columns:1fr 1fr; gap:12px}
+    .row3{display:grid;grid-template-columns:repeat(3,1fr); gap:12px}
+    .results{display:grid;grid-template-columns:repeat(4,1fr); gap:14px}
+    @media (max-width:760px){ .results{grid-template-columns:1fr 1fr} }
+    .kpi{padding:14px;border:1px solid var(--border);border-radius:14px;background:linear-gradient(180deg,#0b1020,#0b1326)}
+    .kpi .label{font-size:12px;color:var(--muted)}
+    .kpi .value{font-size:20px;font-weight:700;margin-top:4px}
+    .muted{color:var(--muted);font-size:12px}
+    .badge{display:inline-block;font-size:12px;padding:4px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+    button{ appearance:none;border:1px solid var(--border);background:#0b1020;color:var(--text); padding:10px 12px;border-radius:12px;cursor:pointer; font-size:14px }
+    button:hover{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.2)}
+    .install{margin-left:auto}
+    footer{margin-top:18px;color:var(--muted);font-size:12px}
+    .inline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+    .hint{font-size:12px;color:var(--muted)}
+    .hidden{display:none}
+    .seg{display:flex;gap:8px;flex-wrap:wrap}
+    .seg button{border-radius:999px;padding:8px 12px}
+    .seg button.active{border-color:var(--accent); box-shadow:0 0 0 3px rgba(56,189,248,.2)}
+    .sliderRow{display:grid;grid-template-columns:1fr 120px; gap:12px; align-items:center}
+    .bar{height:8px;background:#0b1020;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+    .bar > div{height:100%}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><path d="M8 7h8l2 3h2a1 1 0 0 1 1 1v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a1 1 0 0 1 1-1h2l2-1z" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="13" r="4" stroke="currentColor" stroke-width="1.4"/></svg>
+      <div class="title">Calculateur de profondeur de champ <span class="badge">v3</span></div>
+      <span class="badge">PWA • hors‑ligne</span>
+      <button id="install" class="install" hidden>Installer l’app</button>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <div class="row">
+          <div>
+            <label for="sensor">Taille de capteur</label>
+            <select id="sensor">
+              <option value="m43">Micro 4/3</option>
+              <option value="aps-c">APS‑C</option>
+              <option value="full-frame" selected>Full Frame (24×36)</option>
+            </select>
+          </div>
+          <div>
+            <label for="modeSeg">Mode de prise de vue</label>
+            <div class="seg" id="modeSeg">
+              <button data-mode="portrait">Portrait</button>
+              <button data-mode="paysage">Paysage</button>
+              <button data-mode="macro">Macro</button>
+              <button data-mode="manuel" class="active">Manuel</button>
+            </div>
+            <div class="hint">Les modes règlent des valeurs courantes, modifiables ensuite.</div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:12px">
+          <div>
+            <label for="coc">Cercle de confusion (mm)</label>
+            <div class="row">
+              <select id="cocSelect">
+                <option value="auto" selected>Auto (selon capteur)</option>
+                <option value="0.010">0,010</option>
+                <option value="0.015">0,015</option>
+                <option value="0.020">0,020</option>
+                <option value="0.025">0,025</option>
+                <option value="0.030">0,030</option>
+                <option value="custom">Personnalisé…</option>
+              </select>
+              <input id="cocInput" type="number" step="0.001" min="0.001" class="hidden" value="0.030">
+            </div>
+            <div class="hint">Usuel : FF 0,030 • APS‑C 0,020 • M4/3 0,015</div>
+          </div>
+          <div>
+            <label>Distance sujet</label>
+            <div class="sliderRow">
+              <input id="distanceRange" type="range" min="0.1" max="50" step="0.1">
+              <input id="distanceInput" type="number" min="0.1" max="10000" step="0.1" value="2">
+            </div>
+            <div class="hint">Utilise le slider pour régler rapidement, ou tape une valeur précise.</div>
+          </div>
+        </div>
+
+        <div class="row3" style="margin-top:12px">
+          <div>
+            <label for="focalSelect">Focale</label>
+            <select id="focalSelect"></select>
+          </div>
+          <div>
+            <label for="apertureSelect">Ouverture</label>
+            <select id="apertureSelect"></select>
+          </div>
+          <div>
+            <label for="distanceSelect">Raccourcis de distance</label>
+            <select id="distanceSelect"></select>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button data-preset="portrait">Portrait (FF 85mm • f/1.8 • 2 m)</button>
+          <button data-preset="street">Street (APS‑C 35mm • f/5.6 • 5 m)</button>
+          <button data-preset="landscape">Paysage (FF 24mm • f/11 • 20 m)</button>
+          <button data-preset="m43">Micro 4/3 (25mm • f/2 • 3 m)</button>
+          <button id="reset">Réinitialiser</button>
+          <span class="hint" id="saveState" style="margin-left:auto"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="results">
+          <div class="kpi">
+            <div class="label">Hyperfocale</div>
+            <div id="H" class="value">—</div>
+            <div class="muted">H = f² / (N · CoC) + f</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Limite proche</div>
+            <div id="Dn" class="value">—</div>
+            <div class="muted" id="focusAt"></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Limite lointaine</div>
+            <div id="Df" class="value">—</div>
+            <div class="muted" id="dfnote"></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Profondeur de champ</div>
+            <div id="DOF" class="value">—</div>
+            <div class="muted" id="cocUsed"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:14px">
+          <div class="label muted">Répartition PdC (avant / arrière)</div>
+          <div class="bar"><div id="splitBar" style="width:100%; display:flex"><div id="frontBar" style="width:40%"></div><div id="backBar" style="width:60%"></div></div></div>
+          <div class="inline muted"><span id="frontTxt">—</span> / <span id="backTxt">—</span></div>
+        </div>
+
+        <div class="muted" style="margin-top:10px" id="equivNote"></div>
+      </div>
+    </div>
+
+    <footer>
+      ⚠️ Résultats théoriques (objectif mince). Les valeurs réelles peuvent varier selon la distance minimale de MAP, le focus breathing, la diffraction, etc.
+    </footer>
+  </div>
+
+<script>
+(function() {
+  const $ = s => document.querySelector(s);
+  const sensor = $('#sensor');
+  const modeSeg = $('#modeSeg');
+  const cocSelect = $('#cocSelect');
+  const cocInput = $('#cocInput');
+  const focalSelect = $('#focalSelect');
+  const apertureSelect = $('#apertureSelect');
+  const distanceSelect = $('#distanceSelect');
+  const distanceInput = $('#distanceInput');
+  const distanceRange = $('#distanceRange');
+  const saveState = $('#saveState');
+
+  const H = $('#H'), Dn = $('#Dn'), Df = $('#Df'), DOF = $('#DOF');
+  const focusAt = $('#focusAt'), dfnote = $('#dfnote'), cocUsed = $('#cocUsed'), equivNote = $('#equivNote');
+  const frontTxt = $('#frontTxt'), backTxt = $('#backTxt');
+  const frontBar = $('#frontBar'), backBar = $('#backBar');
+
+  const COC_MAP = { 'full-frame': 0.030, 'aps-c': 0.020, 'm43': 0.015 };
+  const CROP = { 'full-frame': 1.0, 'aps-c': 1.5, 'm43': 2.0 };
+
+  const focalOptions = [
+    {group:'Grand-angle', values:[12,14,16,18,20,24,28,30,35]},
+    {group:'Standard', values:[40,45,50,55]},
+    {group:'Télé', values:[70,85,90,100,105,120,135,150,200,300]},
+  ];
+  const apertureOptions = [1.2,1.4,1.8,2,2.2,2.8,3.5,4,4.5,5.6,6.3,7.1,8,9,11,13,16,18,22,32];
+  const distanceOptions = [0.5,0.7,1,1.5,2,3,5,7,10,15,20,30,50];
+
+  function buildFocalSelect() {
+    focalSelect.innerHTML = '';
+    focalOptions.forEach(g => {
+      const og = document.createElement('optgroup');
+      og.label = g.group;
+      g.values.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = String(v);
+        opt.textContent = v + ' mm';
+        og.appendChild(opt);
+      });
+      focalSelect.appendChild(og);
+    });
+  }
+  function buildSimple(select, arr, fmt) {
+    select.innerHTML = '';
+    arr.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = String(v);
+      opt.textContent = fmt(v);
+      select.appendChild(opt);
+    });
+  }
+  buildFocalSelect();
+  buildSimple(apertureSelect, apertureOptions, v => 'f/' + v);
+  buildSimple(distanceSelect, distanceOptions, v => (String(v).replace('.', ',') + ' m'));
+
+  // Initialise valeurs
+  function defaults() {
+    focalSelect.value = '50'; apertureSelect.value = '1.8'; distanceSelect.value = '2';
+    distanceInput.value = '2'; distanceRange.value = '2';
+    sensor.value = 'full-frame'; cocSelect.value = 'auto'; applySensorCoC();
+    setActiveMode('manuel');
+  }
+
+  // Local storage
+  const KEY = 'pdc_v3_state';
+  function save() {
+    try {
+      const st = {
+        sensor: sensor.value, cocSelect: cocSelect.value, cocInput: cocInput.value,
+        focal: focalSelect.value, aperture: apertureSelect.value, distance: distanceInput.value,
+        mode: modeSeg.querySelector('button.active')?.dataset.mode || 'manuel'
+      };
+      localStorage.setItem(KEY, JSON.stringify(st));
+      saveState.textContent = '✓ Réglages sauvegardés';
+      setTimeout(() => saveState.textContent = '', 1500);
+    } catch(e){}
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return defaults();
+      const st = JSON.parse(raw);
+      sensor.value = st.sensor || 'full-frame';
+      cocSelect.value = st.cocSelect || 'auto';
+      if (cocSelect.value === 'auto') applySensorCoC(); else if (cocSelect.value === 'custom') { cocInput.classList.remove('hidden'); cocInput.value = st.cocInput || '0.030'; } else { cocInput.value = st.cocSelect; }
+      focalSelect.value = st.focal || '50';
+      apertureSelect.value = st.aperture || '1.8';
+      distanceInput.value = st.distance || '2'; distanceRange.value = st.distance || '2';
+      setActiveMode(st.mode || 'manuel');
+    } catch(e){ defaults(); }
+  }
+
+  // Mode boutons
+  function setActiveMode(mode) {
+    modeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    // Presets selon mode (ajustables ensuite)
+    if (mode === 'portrait') { sensor.value='full-frame'; cocSelect.value='auto'; applySensorCoC(); setValues(85,1.8,2); }
+    if (mode === 'paysage') { sensor.value='full-frame'; cocSelect.value='auto'; applySensorCoC(); setValues(24,11,5); }
+    if (mode === 'macro')   { sensor.value='aps-c';     cocSelect.value='auto'; applySensorCoC(); setValues(100,8,0.5); }
+    compute(); save();
+  }
+  modeSeg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => setActiveMode(b.dataset.mode)));
+
+  // CoC auto/perso
+  function applySensorCoC() { if (cocSelect.value === 'auto') cocInput.value = COC_MAP[sensor.value].toFixed(3); }
+  cocSelect.addEventListener('change', () => {
+    const v = cocSelect.value;
+    if (v === 'auto') { cocInput.classList.add('hidden'); applySensorCoC(); }
+    else if (v === 'custom') { cocInput.classList.remove('hidden'); cocInput.focus(); }
+    else { cocInput.classList.add('hidden'); cocInput.value = v; }
+    compute(); save();
+  });
+  sensor.addEventListener('change', () => { applySensorCoC(); compute(); save(); });
+
+  // Distance UI (slider + input + shortcuts)
+  function syncDistance(fromRange) {
+    if (fromRange) { distanceInput.value = distanceRange.value; }
+    else { distanceRange.value = distanceInput.value; }
+    compute(); save();
+  }
+  distanceRange.addEventListener('input', () => syncDistance(true));
+  distanceInput.addEventListener('input', () => syncDistance(false));
+  distanceSelect.addEventListener('change', () => { distanceInput.value = distanceSelect.value; distanceRange.value = distanceSelect.value; compute(); save(); });
+
+  // Focale/ouverture change
+  focalSelect.addEventListener('change', () => { compute(); save(); });
+  apertureSelect.addEventListener('change', () => { compute(); save(); });
+
+  // Presets classiques
+  document.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
+    const p = btn.getAttribute('data-preset');
+    if (p === 'portrait') { sensor.value='full-frame'; cocSelect.value='auto'; applySensorCoC(); setValues(85,1.8,2); }
+    if (p === 'street')   { sensor.value='aps-c';     cocSelect.value='auto'; applySensorCoC(); setValues(35,5.6,5); }
+    if (p === 'landscape'){ sensor.value='full-frame'; cocSelect.value='auto'; applySensorCoC(); setValues(24,11,20); }
+    if (p === 'm43')      { sensor.value='m43';        cocSelect.value='auto'; applySensorCoC(); setValues(25,2,3); }
+    compute(); save();
+  }));
+  $('#reset').addEventListener('click', () => { localStorage.removeItem(KEY); defaults(); compute(); });
+
+  function setValues(f, N, d) {
+    focalSelect.value = String(f); apertureSelect.value = String(N);
+    distanceInput.value = String(d); distanceRange.value = String(d);
+  }
+
+  // Maths
+  const toNum = (v) => { if (typeof v === 'string') v = v.replace(',', '.'); const n = parseFloat(v); return isFinite(n) ? n : NaN; };
+  const fmtMeters = (m) => { if (!isFinite(m)) return '∞'; if (m < 1) return (m*100).toFixed(1).replace('.', ',') + ' cm'; if (m < 10) return m.toFixed(2).replace('.', ',') + ' m'; return m.toFixed(1).replace('.', ',') + ' m'; };
+  const round = (n, d=3) => Math.round(n * Math.pow(10,d)) / Math.pow(10,d);
+
+  function compute() {
+    const f = Math.max(1, toNum(focalSelect.value));
+    const N = Math.max(0.7, toNum(apertureSelect.value));
+    const d_m = Math.max(0.1, toNum(distanceInput.value));
+    const s_mm = d_m * 1000;
+    const c_mm = Math.max(0.001, toNum(cocInput.value));
+
+    const H_mm = f*f/(N*c_mm) + f;
+    const Dn_mm = (H_mm * s_mm) / (H_mm + (s_mm - f));
+    let Df_mm = Infinity;
+    if (s_mm < H_mm) Df_mm = (H_mm * s_mm) / (H_mm - (s_mm - f));
+    const DOF_mm = isFinite(Df_mm) ? (Df_mm - Dn_mm) : Infinity;
+
+    // Split avant/arrière par rapport à la MAP
+    const front_mm = Math.max(0, (s_mm - Dn_mm));
+    const back_mm = isFinite(Df_mm) ? Math.max(0, (Df_mm - s_mm)) : Infinity;
+
+    // UI
+    H.textContent = fmtMeters(H_mm / 1000);
+    Dn.textContent = fmtMeters(Dn_mm / 1000);
+    Df.textContent = fmtMeters(isFinite(Df_mm) ? Df_mm / 1000 : Infinity);
+    DOF.textContent = fmtMeters(isFinite(DOF_mm) ? DOF_mm / 1000 : Infinity);
+    focusAt.textContent = 'MAP à ' + fmtMeters(s_mm/1000);
+    dfnote.textContent = (s_mm < H_mm) ? '(finie)' : '(∞ si s ≥ H)';
+    cocUsed.textContent = 'CoC utilisé : ' + round(c_mm,3).toFixed(3).replace('.', ',') + ' mm';
+
+    const crop = CROP[sensor.value] || 1;
+    const f_eq = f * crop;
+    equivNote.textContent = 'Angle de champ ~ ' + Math.round(f_eq) + ' mm (équivalent 24×36)';
+
+    // Split bar
+    if (isFinite(front_mm) && isFinite(back_mm) && (front_mm + back_mm) > 0) {
+      const total = front_mm + back_mm;
+      const frontPct = Math.max(2, Math.min(98, Math.round(front_mm / total * 100)));
+      const backPct = 100 - frontPct;
+      frontBar.style.width = frontPct + '%';
+      backBar.style.width = backPct + '%';
+      frontBar.style.background = '#38bdf8';
+      backBar.style.background = '#22c55e';
+      frontTxt.textContent = 'Avant: ' + fmtMeters(front_mm/1000);
+      backTxt.textContent = 'Arrière: ' + fmtMeters(back_mm/1000);
+    } else {
+      frontBar.style.width = '40%';
+      backBar.style.width = '60%';
+      frontBar.style.background = '#38bdf8';
+      backBar.style.background = '#22c55e';
+      frontTxt.textContent = 'Avant: —';
+      backTxt.textContent = 'Arrière: ∞';
+    }
+  }
+
+  // PWA
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; const btn = document.getElementById('install'); btn.hidden = false; btn.addEventListener('click', async () => { btn.hidden = true; if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; } }); });
+  if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js'); }
+
+  // Start
+  load(); compute();
+})();
+</script>
+</body>
+</html>
